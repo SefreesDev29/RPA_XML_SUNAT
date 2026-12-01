@@ -1,6 +1,5 @@
 import re
 from pathlib import Path
-import os
 import json
 # import numpy as np
 import time
@@ -230,7 +229,9 @@ class Robot_Sunat:
 
         df_consolidado = pd.concat(dfs, ignore_index=True)
 
-        df_consolidado["RUC"] = df_consolidado["RUC"].str.replace(" ", "", regex=False).str.replace(",", "", regex=False).str.split(".").str[0]
+        # df_consolidado["RUC"] = df_consolidado["RUC"].str.replace(" ", "", regex=False).str.replace(",", "", regex=False).str.split(".").str[0]
+        df_consolidado["RUC"] = df_consolidado["RUC"].str.removesuffix(".0").str.replace(r"[\s,.-]", "", regex=True)
+        df_consolidado["NUMERODOC"] = df_consolidado["NUMERODOC"].str.removesuffix(".0").str.replace(r"[\s,.-]", "", regex=True)
         df_consolidado["SERIEDOC"] = df_consolidado["SERIEDOC"].apply(self.Normalize_Serie)
         df_consolidado["COD_DCMNTO"] = df_consolidado["COD_DCMNTO"].apply(
             lambda x: str(x).zfill(2) if str(x).isdigit() and len(str(x)) == 1 else x
@@ -246,7 +247,7 @@ class Robot_Sunat:
             )
 
         is_ruc_valid = df_consolidado["RUC"].str.match(r"^\d{11}$")
-
+        is_ruc_valid = (df_consolidado["RUC"] != "") & (df_consolidado["RUC"].str.match(r"^\d{11}$"))
         fields_complete = (
                 (~df_consolidado["RUC"].isin(RUC_INVALID_SUNAT_SET)) &
                 (df_consolidado["SERIEDOC"] != "") & 
@@ -360,7 +361,7 @@ class Robot_Sunat:
             if prefs_path.exists():
                 try:
                     prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
-                except Exception:
+                except:
                     prefs = {}
 
             prefs.setdefault("browser", {})[
@@ -586,7 +587,7 @@ class Robot_Sunat:
                 if context:
                     try:
                         context.close()
-                    except Exception:
+                    except:
                         pass
 
                 if attempt < max_login_attempts:
@@ -620,7 +621,7 @@ class Robot_Sunat:
         )
         try:
             context.close()
-        except Exception:
+        except:
             pass
 
         logger.info("Esperando unos segundos para que los servicios de SUNAT respondan...")
@@ -689,7 +690,7 @@ class Robot_Sunat:
 
         try:
             btn_xml.highlight()
-        except Exception:
+        except:
             pass
 
         logger.info("Haciendo clic y esperando respuesta de SUNAT...")
@@ -984,7 +985,7 @@ class Robot_Sunat:
 
                                     try:
                                         btn_ok.click(timeout=4000)
-                                    except Exception:
+                                    except:
                                         btn_ok.click(force=True)
 
                                     frame.get_by_role("button", name="Limpiar").click()
@@ -1015,7 +1016,7 @@ class Robot_Sunat:
                                     ).first
                                     try:
                                         btn_ok.click(timeout=4000)
-                                    except Exception:
+                                    except:
                                         btn_ok.click(force=True)
 
                                     frame.get_by_role("button", name="Limpiar").click()
@@ -1052,7 +1053,7 @@ class Robot_Sunat:
                                         logger.warning("Fallo crítico de servidor. Saltando directo a reinicio de navegador (Nivel 2)...")
                                         try:
                                             context.close()
-                                        except Exception:
+                                        except:
                                             pass
                                         logger.info("Esperando unos segundos para que los servicios de SUNAT respondan...")
                                         time.sleep(1.5)
@@ -1101,7 +1102,7 @@ class Robot_Sunat:
                 if context:
                     try:
                         context.close()
-                    except Exception:
+                    except:
                         pass
 
             df_descargados = df_lote_actual[df_lote_actual["ESTADO"] == "DESCARGADO"].copy()

@@ -27,3 +27,8 @@ allow-insecure-host = [
 [tool.ruff]
 lint.ignore = ["E401", "I001", "TRY002", "BLE001"]
 line-length = 120
+
+[dependency-groups]
+dev = [
+    "nuitka>=4.4",
+]

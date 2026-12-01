@@ -1,7 +1,6 @@
 import multiprocessing
 import re
 from pathlib import Path
-import os
 import time
 import io
 import json
@@ -38,6 +37,7 @@ from Utils import (
     start_log,
     is_pid_running,
     sys,
+    os,
     shutil,
     ctypes
 )
@@ -325,8 +325,8 @@ class Robot_Sunat:
 
         df_consolidado = pd.concat(dfs, ignore_index=True)
 
-
-        df_consolidado["RUC"] = df_consolidado["RUC"].str.replace(" ", "", regex=False).str.replace(",", "", regex=False).str.split(".").str[0]
+        df_consolidado["RUC"] = df_consolidado["RUC"].str.removesuffix(".0").str.replace(r"[\s,.-]", "", regex=True)
+        df_consolidado["NUMERODOC"] = df_consolidado["NUMERODOC"].str.removesuffix(".0").str.replace(r"[\s,.-]", "", regex=True)
         df_consolidado["SERIEDOC"] = df_consolidado["SERIEDOC"].apply(self.Normalize_Serie)
         df_consolidado["COD_DCMNTO"] = df_consolidado["COD_DCMNTO"].apply(
             lambda x: str(x).zfill(2) if str(x).isdigit() and len(str(x)) == 1 else x
@@ -342,7 +342,7 @@ class Robot_Sunat:
             )
 
         is_company_valid = df_consolidado["EMPRESA"].isin(["LPG", "LPE"])
-        is_ruc_valid = df_consolidado["RUC"].str.match(r"^\d{11}$")
+        is_ruc_valid = (df_consolidado["RUC"] != "") & (df_consolidado["RUC"].str.match(r"^\d{11}$"))
         fields_complete = (
             (~df_consolidado["RUC"].isin(RUC_INVALID_SUNAT_SET)) &
             (df_consolidado["SERIEDOC"] != "")
@@ -507,6 +507,7 @@ class Robot_Sunat:
 
         for attempt in range(1, max_login_attempts + 1):
             context = None
+            page = None
             try:
                 logger.info(f"[{self.area} | {company}] Lanzando Edge y autenticando en SOL (Intento {attempt}/{max_login_attempts})...")
 
@@ -583,7 +584,7 @@ class Robot_Sunat:
                     nodo = page.locator(selector)
                     try:
                         nodo.wait_for(state="visible", timeout=10000)
-                    except Exception:
+                    except:
                         if fallback_text:
                             logger.warning(
                                 f"[{self.area} | {company}] Selector {selector} no visible, usando fallback de texto '{fallback_text}'."
@@ -646,7 +647,7 @@ class Robot_Sunat:
                 if context:
                     try:
                         context.close()
-                    except Exception:
+                    except:
                         pass
 
                 if attempt < max_login_attempts:
@@ -676,7 +677,7 @@ class Robot_Sunat:
                     f"[{self.area} | {company}] Recuperación Nivel 1 (Soft Reset) exitosa..."
                 )
                 return context, page, frame
-        except Exception:
+        except:
             logger.debug("Soft Reset no fue suficiente.")
 
         logger.warning(
@@ -684,7 +685,7 @@ class Robot_Sunat:
         )
         try:
             context.close()
-        except Exception:
+        except:
             pass
 
         logger.info(f"[{self.area} | {company}] Esperando unos segundos para que los servicios de SUNAT respondan...")
@@ -707,7 +708,7 @@ class Robot_Sunat:
         if context:
             try:
                 context.close()
-            except Exception:
+            except:
                 pass
 
     def Select_Cpe_Type(self, frame: FrameLocator, codigo_cpe: str):
@@ -768,7 +769,7 @@ class Robot_Sunat:
 
         try:
             btn_xml.highlight()
-        except Exception:
+        except:
             pass
 
         logger.info("Haciendo clic y esperando respuesta de SUNAT...")
@@ -863,6 +864,9 @@ class Robot_Sunat:
             turn_quota = QUOTA_NIGHT
 
         remanente_diario = max(0, MAX_DAILY_QUOTA - download_today)
+        if time_slot == "NOCHE (>= 18:00)" and remanente_diario > turn_quota and remanente_diario <= MAX_DAILY_QUOTA:
+            turn_quota = MAX_DAILY_QUOTA
+        
         effective_quota = min(turn_quota, remanente_diario)
 
         logger.info(
@@ -883,7 +887,7 @@ class Robot_Sunat:
                     self.path_quota_file.read_text(encoding="utf-8")
                 )
                 download_today = int(data.get("descargados_hoy", 0))
-            except Exception:
+            except:
                 download_today = 0
 
         updated_total = download_today + new_downloads
@@ -1192,7 +1196,7 @@ class Robot_Sunat:
                                         ).first
                                         try:
                                             btn_ok.click(timeout=4000)
-                                        except Exception:
+                                        except:
                                             btn_ok.click(force=True)
 
                                         frame.get_by_role("button", name="Limpiar").click()
@@ -1222,7 +1226,7 @@ class Robot_Sunat:
                                         ).first
                                         try:
                                             btn_ok.click(timeout=4000)
-                                        except Exception:
+                                        except:
                                             btn_ok.click(force=True)
 
                                         frame.get_by_role("button", name="Limpiar").click()
@@ -1260,7 +1264,7 @@ class Robot_Sunat:
                                             logger.warning("Fallo crítico de servidor. Saltando directo a reinicio de navegador (Nivel 2)...")
                                             try:
                                                 context.close()
-                                            except Exception:
+                                            except:
                                                 pass
                                             logger.info("Esperando unos segundos para que los servicios de SUNAT respondan...")
                                             time.sleep(1.5)
