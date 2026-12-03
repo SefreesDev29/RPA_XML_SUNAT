@@ -86,11 +86,12 @@ MAX_DAILY_QUOTA = settings.MAX_DAILY_QUOTA
 MAX_ZIP_SIZE_MB = settings.MAX_ZIP_SIZE_MB
 
 BREAK_MIN_CALL = 2.0
-BREAK_MAX_CALL = 2.5
-BATCH_SIZE = 500
-BREAK_SECONDS_RECOVER = 3
-BREAK_MINUTE_BATCH = 1.0
+BREAK_MAX_CALL = 3.5
+BATCH_SIZE = 350
+BREAK_SECONDS_RECOVER = 8
+BREAK_MINUTE_BATCH = 1.3
 MAX_RETRIES_PER_RECORD = 3
+MAX_RETRIES_PER_ERROR = 8
 
 MAP_TYPES_CPE = {
     "01": "Factura",
@@ -651,8 +652,9 @@ class Robot_Sunat:
                         pass
 
                 if attempt < max_login_attempts:
-                    logger.info(f"[{self.area} | {company}] Esperando unos segundos para que los servicios de SUNAT respondan...")
-                    time.sleep(BREAK_SECONDS_RECOVER)
+                    wait_login = BREAK_SECONDS_RECOVER * attempt
+                    logger.info(f"[{self.area} | {company}] Esperando {wait_login}s para que los servicios de SUNAT respondan...")
+                    time.sleep(wait_login)
                 else:
                     raise SunatConexionError(
                         f"SUNAT inaccesible para {company} tras {max_login_attempts} intentos."
@@ -1085,6 +1087,7 @@ class Robot_Sunat:
                         )
                         context, page, frame = None, None, None
                         sunat_colapse = False
+                        cont_errors = 0
 
                         try:
                             context, page, frame = self.Login_Sunat(p, current_company)
@@ -1177,8 +1180,7 @@ class Robot_Sunat:
                                     )
 
                                     if not respuesta_servidor:
-                                        raise Exception("SUNAT_SPINNER_TIMEOUT_BLOQUEADO")
-                                    
+                                        raise Exception("SUNAT_SPINNER_TIMEOUT_BLOQUEADO")       
 
                                     if modal_error_frame.is_visible() or modal_error_page.is_visible() or modal_error_page_aux.is_visible():
                                         logger.error(
@@ -1250,6 +1252,9 @@ class Robot_Sunat:
 
                                     frame.get_by_role("button", name="Close").click()
                                     frame.get_by_role("button", name="Limpiar").click()
+
+                                    cont_errors = 0
+
                                     break
                                 except Exception as ex:
                                     logger.warning(
@@ -1259,15 +1264,23 @@ class Robot_Sunat:
                                     
                                     is_error_server = "SUNAT_ERROR_DEL_SERVIDOR" in str(ex)
 
+                                    if str(ex) in ("SUNAT_ERROR_DEL_SERVIDOR","SUNAT_SPINNER_TIMEOUT_BLOQUEADO"):
+                                        cont_errors += 1
+    
+                                    if cont_errors > MAX_RETRIES_PER_ERROR:
+                                        logger.error(f"[{self.area} | {current_company}] Múltiples Intentos Fallidos en SUNAT. Deteniendo bloque.")
+                                        sunat_colapse = True
+                                        break
+
                                     try:
                                         if is_error_server:
-                                            logger.warning("Fallo crítico de servidor. Saltando directo a reinicio de navegador (Nivel 2)...")
+                                            backoff_sec = min(15 * cont_errors, 90)
+                                            logger.warning(f"Fallo crítico de servidor (error #{cont_errors}). Reiniciando navegador en {backoff_sec}s...")
                                             try:
                                                 context.close()
                                             except:
                                                 pass
-                                            logger.info("Esperando unos segundos para que los servicios de SUNAT respondan...")
-                                            time.sleep(1.5)
+                                            time.sleep(backoff_sec)
                                             context, page, frame = self.Login_Sunat(p, current_company)
                                         else:
                                             context, page, frame = self.Recover_Screen_Restart(p, context, page, current_company)
@@ -1351,7 +1364,7 @@ class Robot_Sunat:
             else:
                 logger.info(f"[{self.area}] Se descargó los XMLs de todos los comprobantes. Carpeta Inputs limpia...")
 
-            email_failed = True
+            email_failed = False
             emails_sent_count = 0
 
             if not df_descargados.empty:
@@ -1411,11 +1424,11 @@ class Robot_Sunat:
                         )
 
                         if email_sent:
-                            email_failed = False
                             emails_sent_count += 1
                             df_descargados.loc[idxs_en_parte, "ESTADO"] = "ENVIADO_CORREO"
                             df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] = df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] + f" | ENVIADO_ZIP: {ruta_zip.name}"
                         else:
+                            email_failed = True
                             df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] = df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] + f" | ERROR_ENVIO_ZIP: {ruta_zip.name}"
                             logger.error(
                                 f"[{self.area}] No se pudo enviar el correo para el paquete {ruta_zip.name}."

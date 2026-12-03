@@ -21,7 +21,7 @@ from requests.adapters import HTTPAdapter
 from rich import print
 from rich.text import Text
 
-IS_DEV = os.getenv("APP_ENV", "PROD") == "DEV"
+IS_DEV = os.getenv("APP_ENV", "DEV").upper() == "DEV"
 
 LIMA_TZ = ZoneInfo("America/Lima")
 
@@ -417,6 +417,8 @@ class WindowsSSLAdapter(HTTPAdapter):
 
     def proxy_manager_for(self, proxy: str, **proxy_kwargs):
         proxy_kwargs["ssl_context"] = self._ssl_context
+        if proxy.lower().startswith("https://"):
+            proxy_kwargs.setdefault("proxy_ssl_context", self._ssl_context)
         return super().proxy_manager_for(proxy, **proxy_kwargs)
 
     def build_connection_pool_key_attributes(self, request, verify, cert=None):
@@ -552,7 +554,7 @@ def cleanup_storage_onedrive(path_folder: Path) -> None:
         print(f"[OneDrive] Error al ejecutar attrib: {e}")
 
 def control_storage_day(list_path_folder_onedrive: list[Path], path_file_control: Path = "onedrive_cleanup.lock") -> None:
-    today = date.today().isoformat()
+    today = get_current_datetime().date().isoformat()
 
     path_file_control = Path(path_file_control)
 

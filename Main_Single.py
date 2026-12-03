@@ -93,11 +93,12 @@ URL_LOGIN_SUNAT = (
 
 MAX_RECORDS_PER_RUN = settings.MAX_DAILY_QUOTA
 BREAK_MIN_CALL = 2.0
-BREAK_MAX_CALL = 2.5
-BATCH_SIZE = 500
-BREAK_SECONDS_RECOVER = 3
-BREAK_MINUTE_BATCH = 1.0
+BREAK_MAX_CALL = 3.5
+BATCH_SIZE = 350
+BREAK_SECONDS_RECOVER = 8
+BREAK_MINUTE_BATCH = 1.3
 MAX_RETRIES_PER_RECORD = 3
+MAX_RETRIES_PER_ERROR = 8
 
 MAP_TYPES_CPE = {
     "01": "Factura",
@@ -109,9 +110,8 @@ MAP_TYPES_CPE = {
 
 COLUMNS_FINAL = ["ARCHIVO_ORIGEN", "EMPRESA", "#EXP", "RUC", "COD_DCMNTO", "TPO_DCMNTO", "SERIEDOC", "NUMERODOC", "RAZON_SOCIAL", "ESTADO", "DETALLE_ESTADO", "FECHA_PROCESO"]
 
-# uv run --with nuitka python -m nuitka --standalone --assume-yes-for-downloads 
-# --include-package=keyring.backends
-# --output-filename=Robot_Sunat_XML_Single.exe Main_Single.py
+# uv run nuitka --standalone --assume-yes-for-downloads --include-package=keyring.backends --output-filename=Robot_Sunat_XML_Single.exe Main_Single.py
+# uv run --with nuitka python -m nuitka 
 
 class SunatConexionError(Exception):
     pass
@@ -591,8 +591,9 @@ class Robot_Sunat:
                         pass
 
                 if attempt < max_login_attempts:
-                    logger.info("Esperando unos segundos para que los servicios de SUNAT respondan...")
-                    time.sleep(BREAK_SECONDS_RECOVER)
+                    wait_login = BREAK_SECONDS_RECOVER * attempt
+                    logger.info(f"Esperando {wait_login}s para que los servicios de SUNAT respondan...")
+                    time.sleep(wait_login)
                 else:
                     raise SunatConexionError(
                         f"SUNAT inaccesible tras {max_login_attempts} intentos."
@@ -849,6 +850,8 @@ class Robot_Sunat:
             map_xmls_locals = self.Index_XMLs_Locals()
 
             sunat_colapse = False
+            contador_batch = 0
+            cont_errors = 0
 
             with sync_playwright() as p:
                 try:
@@ -859,8 +862,6 @@ class Robot_Sunat:
                     )
                     context, page, frame = None, None, None
                     sunat_colapse = True
-                
-                contador_batch = 0
 
                 if not sunat_colapse:
                     for idx, fila in df_lote_actual.iterrows():
@@ -1039,6 +1040,9 @@ class Robot_Sunat:
 
                                 frame.get_by_role("button", name="Close").click()
                                 frame.get_by_role("button", name="Limpiar").click()
+
+                                cont_errors = 0
+
                                 break
                             except Exception as ex:
                                 logger.warning(
@@ -1048,15 +1052,23 @@ class Robot_Sunat:
 
                                 is_error_server = "SUNAT_ERROR_DEL_SERVIDOR" in str(ex)
 
+                                if str(ex) in ("SUNAT_ERROR_DEL_SERVIDOR","SUNAT_SPINNER_TIMEOUT_BLOQUEADO"):
+                                    cont_errors += 1
+
+                                if cont_errors > MAX_RETRIES_PER_ERROR:
+                                    logger.error("Múltiples Intentos Fallidos en SUNAT. Deteniendo lote.")
+                                    sunat_colapse = True
+                                    break
+
                                 try:
                                     if is_error_server:
-                                        logger.warning("Fallo crítico de servidor. Saltando directo a reinicio de navegador (Nivel 2)...")
+                                        backoff_sec = min(15 * cont_errors, 90)
+                                        logger.warning(f"Fallo crítico de servidor (error #{cont_errors}). Reiniciando navegador en {backoff_sec}s...")
                                         try:
                                             context.close()
                                         except:
                                             pass
-                                        logger.info("Esperando unos segundos para que los servicios de SUNAT respondan...")
-                                        time.sleep(1.5)
+                                        time.sleep(backoff_sec)
                                         context, page, frame = self.Login_Sunat(p)
                                     else:
                                         context, page, frame = self.Recover_Screen_Restart(p, context, page)
@@ -1159,7 +1171,7 @@ class Robot_Sunat:
             else:
                 logger.info("Se descargó los XMLs de todos los comprobantes. Carpeta Inputs limpia...")
 
-            email_failed = True
+            email_failed = False
             emails_sent_count = 0
 
             timestamp_actual = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1209,8 +1221,9 @@ class Robot_Sunat:
 
                     if email_sent:
                         emails_sent_count += 1
-                        email_failed = False
-
+                    else:
+                        email_failed = True
+                        
                     copy_items_to_folder(PATH_FOLDER_XMLS_ZIP, PATH_FOLDER_XMLS_ZIP_CLOUD,True,False)
                     logger.info(
                         f"Se guardó Consolidado ZIP en OneDrive: {PATH_FOLDER_XMLS_ZIP_CLOUD}/{self.zip_generado.name}"

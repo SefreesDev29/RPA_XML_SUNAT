@@ -14,24 +14,23 @@ BASE_DIR = (
     else Path(__file__).resolve().parent
 )
 
+def get_secret(key: str) -> str:
+    value = keyring.get_password(SERVICIO, key)
+    if not value:
+        raise RuntimeError(
+            f"Falta la credencial '{key}' en Windows Credential Manager bajo el servicio '{SERVICIO}'."
+        )
+    return value
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=BASE_DIR / '.env', env_file_encoding='utf-8')
+    model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
     SUNAT_RUC_LPG: str
     SUNAT_RUC_LPE: str
-    PATH_CLOUD_TEST: str
     PATH_CLOUD: str
-    
-    SUNAT_USER_PROD_LPG: str
-    SUNAT_PASSWORD_PROD_LPG: str
-    SUNAT_USER_PROD_LPE: str
-    SUNAT_PASSWORD_PROD_LPE: str
+    PATH_CLOUD_TEST: str = ""
 
-    TENANT_ID: str
-    CLIENT_ID: str
-    CLIENT_SECRET: str
     MAIL_BOX: str
-
     RECIPIENTS_MAIL_LIST: str | list[str]
     BROWSER_MINIMIZED: bool = True
 
@@ -57,14 +56,32 @@ class Settings(BaseSettings):
     MAX_DAILY_QUOTA: int = 2000
     MAX_ZIP_SIZE_MB: float = 2.5
 
-    SUNAT_USER_PROD_LPG = keyring.get_password(SERVICIO, "USER_LPG")
-    SUNAT_PASSWORD_PROD_LPG = keyring.get_password(SERVICIO, "PASS_LPG")
+    @property
+    def SUNAT_USER_PROD_LPG(self) -> str:
+        return get_secret("USER_LPG")
 
-    SUNAT_USER_PROD_LPE = keyring.get_password(SERVICIO, "USER_LPE")
-    SUNAT_PASSWORD_PROD_LPE = keyring.get_password(SERVICIO, "PASS_LPE")
+    @property
+    def SUNAT_PASSWORD_PROD_LPG(self) -> str:
+        return get_secret("PASS_LPG")
 
-    TENANT_ID = keyring.get_password(SERVICIO, "TENANT_ID")
-    CLIENT_ID = keyring.get_password(SERVICIO, "CLIENT_ID")
-    CLIENT_SECRET = keyring.get_password(SERVICIO, "CLIENT_SECRET")
+    @property
+    def SUNAT_USER_PROD_LPE(self) -> str:
+        return get_secret("USER_LPE")
+
+    @property
+    def SUNAT_PASSWORD_PROD_LPE(self) -> str:
+        return get_secret("PASS_LPE")
+
+    @property
+    def TENANT_ID(self) -> str:
+        return get_secret("TENANT_ID")
+
+    @property
+    def CLIENT_ID(self) -> str:
+        return get_secret("CLIENT_ID")
+
+    @property
+    def CLIENT_SECRET(self) -> str:
+        return get_secret("CLIENT_SECRET")
     
 settings = Settings()
