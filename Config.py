@@ -14,12 +14,15 @@ BASE_DIR = (
     else Path(__file__).resolve().parent
 )
 
-def get_secret(key: str) -> str:
+def get_secret(key: str, is_required: bool = True) -> str:
     value = keyring.get_password(SERVICIO, key)
     if not value:
-        raise RuntimeError(
-            f"Falta la credencial '{key}' en Windows Credential Manager bajo el servicio '{SERVICIO}'."
-        )
+        if is_required:
+            raise RuntimeError(
+                f"Falta la credencial '{key}' en Windows Credential Manager bajo el servicio '{SERVICIO}'."
+            )
+        else:
+            value = ""
     return value
 
 class Settings(BaseSettings):
@@ -30,9 +33,10 @@ class Settings(BaseSettings):
     PATH_CLOUD: str
     PATH_CLOUD_TEST: str = ""
 
-    MAIL_BOX: str
-    RECIPIENTS_MAIL_LIST: str | list[str]
+    MAIL_BOX: str = ""
+    RECIPIENTS_MAIL_LIST: str | list[str] = ""
     BROWSER_MINIMIZED: bool = True
+    SEND_MAIL: bool = True
 
     @field_validator("RECIPIENTS_MAIL_LIST", mode="after")
     @classmethod
@@ -74,14 +78,14 @@ class Settings(BaseSettings):
 
     @property
     def TENANT_ID(self) -> str:
-        return get_secret("TENANT_ID")
+        return get_secret("TENANT_ID", self.SEND_MAIL)
 
     @property
     def CLIENT_ID(self) -> str:
-        return get_secret("CLIENT_ID")
+        return get_secret("CLIENT_ID", self.SEND_MAIL)
 
     @property
     def CLIENT_SECRET(self) -> str:
-        return get_secret("CLIENT_SECRET")
+        return get_secret("CLIENT_SECRET", self.SEND_MAIL)
     
 settings = Settings()

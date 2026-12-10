@@ -75,11 +75,12 @@ SUNAT_PASSWORD_PROD_LPG = settings.SUNAT_PASSWORD_PROD_LPG
 
 RUC_INVALID_SUNAT_SET = {settings.SUNAT_RUC_LPG}
 
+SEND_MAIL = settings.SEND_MAIL
+MAIL_BOX = settings.MAIL_BOX
+RECIPIENTS_MAIL_LIST = settings.RECIPIENTS_MAIL_LIST
 TENANT_ID = settings.TENANT_ID
 CLIENT_ID = settings.CLIENT_ID
 CLIENT_SECRET = settings.CLIENT_SECRET
-MAIL_BOX = settings.MAIL_BOX
-RECIPIENTS_MAIL_LIST = settings.RECIPIENTS_MAIL_LIST
 
 BROWSER_MINIMIZED = settings.BROWSER_MINIMIZED
 PATH_PERFIL_EDGE = PATH_GENERAL / "Perfil_Edge_Robot"
@@ -1191,46 +1192,48 @@ class Robot_Sunat:
                     f"Se guardó Lote de XMLs descargados a OneDrive: {PATH_FOLDER_XMLS_CLOUD.parent}/{PATH_FOLDER_XMLS_CLOUD.name} ({len(df_descargados)} archivos)"
                 )
 
-                PATH_FOLDER_XMLS_ZIP.mkdir(parents=True, exist_ok=True)
+                if SEND_MAIL:
+                    PATH_FOLDER_XMLS_ZIP.mkdir(parents=True, exist_ok=True)
 
-                self.zip_generado = self.Zip_Downloaded_XMLs(timestamp_actual)
+                    self.zip_generado = self.Zip_Downloaded_XMLs(timestamp_actual)
 
-                if self.zip_generado and self.zip_generado.exists():
-                    body_html = build_sunat_email_html(
-                        "Siniestros",
-                        PERIOD_TIME,
-                        len(df_descargados),
-                        len(df_descargados),
-                        self.zip_generado.name,
-                        ["LPG"],
-                        1,
-                        1,
-                    )
-                    
-                    email_sent = send_email_graph(
-                        TENANT_ID,
-                        CLIENT_ID,
-                        CLIENT_SECRET,
-                        MAIL_BOX,
-                        RECIPIENTS_MAIL_LIST,
-                        f"ROBOT SUNAT XML | Lote {PERIOD_TIME} ({len(df_descargados)} XMLs)",
-                        body_html,
-                        self.zip_generado,
-                        "OPERACIONES"
-                    )
-
-                    if email_sent:
-                        emails_sent_count += 1
-                    else:
-                        email_failed = True
+                    if self.zip_generado and self.zip_generado.exists():
+                        body_html = build_sunat_email_html(
+                            "Siniestros",
+                            PERIOD_TIME,
+                            len(df_descargados),
+                            len(df_descargados),
+                            self.zip_generado.name,
+                            ["LPG"],
+                            1,
+                            1,
+                        )
                         
-                    copy_items_to_folder(PATH_FOLDER_XMLS_ZIP, PATH_FOLDER_XMLS_ZIP_CLOUD,True,False)
-                    logger.info(
-                        f"Se guardó Consolidado ZIP en OneDrive: {PATH_FOLDER_XMLS_ZIP_CLOUD}/{self.zip_generado.name}"
-                    )
+                        email_sent = send_email_graph(
+                            TENANT_ID,
+                            CLIENT_ID,
+                            CLIENT_SECRET,
+                            MAIL_BOX,
+                            RECIPIENTS_MAIL_LIST,
+                            f"ROBOT SUNAT XML | Lote {PERIOD_TIME} ({len(df_descargados)} XMLs)",
+                            body_html,
+                            self.zip_generado,
+                            "OPERACIONES"
+                        )
 
-                    if PATH_FOLDER_XMLS_ZIP.exists():
-                        remove_temporal_folder(PATH_FOLDER_XMLS_ZIP)
+                        if email_sent:
+                            emails_sent_count += 1
+                        else:
+                            email_failed = True
+                            
+                        copy_items_to_folder(PATH_FOLDER_XMLS_ZIP, PATH_FOLDER_XMLS_ZIP_CLOUD, True, False)
+
+                        logger.info(
+                            f"Se guardó Consolidado ZIP en OneDrive: {PATH_FOLDER_XMLS_ZIP_CLOUD}/{self.zip_generado.name}"
+                        )
+
+                        if PATH_FOLDER_XMLS_ZIP.exists():
+                            remove_temporal_folder(PATH_FOLDER_XMLS_ZIP)
 
                 if PATH_FOLDER_XMLS.exists():
                     remove_temporal_folder(PATH_FOLDER_XMLS)
@@ -1267,11 +1270,12 @@ class Robot_Sunat:
         if is_success:
             logger.success("Ejecución exitosa: Se procesó la información.")
             close_rule = lambda: console.rule("[grey66]Proceso Finalizado[/grey66]")
-            exit_code = 0
+            exit_app = lambda: sys.exit(0)
+
         else:
             logger.error(f"Proceso Incompleto. Detalle: {msg_error}")
             close_rule = lambda: show_custom_rule(console, "Proceso Finalizado con Error", state="Error")
-            exit_code = 1
+            exit_app = lambda: sys.exit(1)
 
         total_seconds = int((END_TIME - START_TIME).total_seconds())
         minutes, seconds = divmod(total_seconds, 60)
@@ -1284,7 +1288,7 @@ class Robot_Sunat:
         print(f"[dark_orange]Tiempo de proceso: {difference_formatted}[/dark_orange]")
 
         close_rule()
-        sys.exit(exit_code)
+        exit_app()
 
 if __name__ == "__main__":
     FILE_LOG_EXISTS = start_log(PATH_LOGS, FILE_LOG_EXISTS, False)

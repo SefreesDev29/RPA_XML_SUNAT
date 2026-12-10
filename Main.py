@@ -64,11 +64,12 @@ SUNAT_CREDENTIALS = {
 
 RUC_INVALID_SUNAT_SET = {settings.SUNAT_RUC_LPG, settings.SUNAT_RUC_LPE}
 
+SEND_MAIL = settings.SEND_MAIL
+MAIL_BOX = settings.MAIL_BOX
+RECIPIENTS_MAIL_LIST = settings.RECIPIENTS_MAIL_LIST
 TENANT_ID = settings.TENANT_ID
 CLIENT_ID = settings.CLIENT_ID
 CLIENT_SECRET = settings.CLIENT_SECRET
-MAIL_BOX = settings.MAIL_BOX
-RECIPIENTS_MAIL_LIST = settings.RECIPIENTS_MAIL_LIST
 
 BROWSER_MINIMIZED = settings.BROWSER_MINIMIZED
 
@@ -1374,78 +1375,80 @@ class Robot_Sunat:
                     f"[{self.area}] Se guardó Lote de XMLs descargados a OneDrive: {self.path_folder_xmls_cloud.parent}/{self.path_folder_xmls_cloud.name} ({len(df_descargados)} archivos)"
                 )
 
-                self.path_folder_xmls_zip.mkdir(parents=True, exist_ok=True)
-                zips_generados = self.Zip_Downloaded_XMLs(timestamp_actual)
-                total_parts = len(zips_generados)
+                if SEND_MAIL:
+                    self.path_folder_xmls_zip.mkdir(parents=True, exist_ok=True)
+                    zips_generados = self.Zip_Downloaded_XMLs(timestamp_actual)
+                    total_parts = len(zips_generados)
 
-                if total_parts > 0:
-                    for idx_parte, (ruta_zip, nombres_xml_parte) in enumerate(zips_generados, start=1):
-                        set_xmls_parte = set(nombres_xml_parte)
-                        idxs_en_parte = [
-                            i for i, xml_name in xml_por_idx.items()
-                            if xml_name in set_xmls_parte and i in df_descargados.index
-                        ]
+                    if total_parts > 0:
+                        for idx_parte, (ruta_zip, nombres_xml_parte) in enumerate(zips_generados, start=1):
+                            set_xmls_parte = set(nombres_xml_parte)
+                            idxs_en_parte = [
+                                i for i, xml_name in xml_por_idx.items()
+                                if xml_name in set_xmls_parte and i in df_descargados.index
+                            ]
 
-                        part_companies = sorted(
-                            df_descargados.loc[idxs_en_parte, "EMPRESA"]
-                            .unique()
-                            .tolist()
-                        )
-                    
-                        if total_parts == 1:
-                            email_subject = f"ROBOT SUNAT XML | [{self.area}] | Lote {self.period_time} ({len(nombres_xml_parte)} XMLs)"
-                        else:
-                            email_subject = (
-                                f"ROBOT SUNAT XML | {self.area} | Lote {self.period_time} — "
-                                f"Parte {idx_parte} de {total_parts}"
+                            part_companies = sorted(
+                                df_descargados.loc[idxs_en_parte, "EMPRESA"]
+                                .unique()
+                                .tolist()
+                            )
+                        
+                            if total_parts == 1:
+                                email_subject = f"ROBOT SUNAT XML | [{self.area}] | Lote {self.period_time} ({len(nombres_xml_parte)} XMLs)"
+                            else:
+                                email_subject = (
+                                    f"ROBOT SUNAT XML | {self.area} | Lote {self.period_time} — "
+                                    f"Parte {idx_parte} de {total_parts}"
+                                )
+
+                            body_html = build_sunat_email_html(
+                                self.area,
+                                self.period_time,
+                                len(nombres_xml_parte),
+                                len(df_descargados),
+                                ruta_zip.name,
+                                part_companies,
+                                idx_parte,
+                                total_parts,
                             )
 
-                        body_html = build_sunat_email_html(
-                            self.area,
-                            self.period_time,
-                            len(nombres_xml_parte),
-                            len(df_descargados),
-                            ruta_zip.name,
-                            part_companies,
-                            idx_parte,
-                            total_parts,
-                        )
-
-                        email_sent = send_email_graph(
-                            TENANT_ID,
-                            CLIENT_ID,
-                            CLIENT_SECRET,
-                            MAIL_BOX,
-                            RECIPIENTS_MAIL_LIST,
-                            email_subject,
-                            body_html,
-                            ruta_zip,
-                            self.area,
-                        )
-
-                        if email_sent:
-                            emails_sent_count += 1
-                            df_descargados.loc[idxs_en_parte, "ESTADO"] = "ENVIADO_CORREO"
-                            df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] = df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] + f" | ENVIADO_ZIP: {ruta_zip.name}"
-                        else:
-                            email_failed = True
-                            df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] = df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] + f" | ERROR_ENVIO_ZIP: {ruta_zip.name}"
-                            logger.error(
-                                f"[{self.area}] No se pudo enviar el correo para el paquete {ruta_zip.name}."
+                            email_sent = send_email_graph(
+                                TENANT_ID,
+                                CLIENT_ID,
+                                CLIENT_SECRET,
+                                MAIL_BOX,
+                                RECIPIENTS_MAIL_LIST,
+                                email_subject,
+                                body_html,
+                                ruta_zip,
+                                self.area,
                             )
 
-                    copy_items_to_folder(self.path_folder_xmls_zip, self.path_folder_xmls_zip_cloud,True,False,self.area)
-                    logger.info(
-                        f"[{self.area}] Se guardaron {total_parts} paquete(s) ZIP BK en OneDrive: {self.path_folder_xmls_zip_cloud}"
-                    )
+                            if email_sent:
+                                emails_sent_count += 1
+                                df_descargados.loc[idxs_en_parte, "ESTADO"] = "ENVIADO_CORREO"
+                                df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] = df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] + f" | ENVIADO_ZIP: {ruta_zip.name}"
+                            else:
+                                email_failed = True
+                                df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] = df_descargados.loc[idxs_en_parte, "DETALLE_ESTADO"] + f" | ERROR_ENVIO_ZIP: {ruta_zip.name}"
+                                logger.error(
+                                    f"[{self.area}] No se pudo enviar el correo para el paquete {ruta_zip.name}."
+                                )
 
-                    if self.path_folder_xmls_zip.exists():
-                        remove_temporal_folder(self.path_folder_xmls_zip,self.area)
+                        copy_items_to_folder(self.path_folder_xmls_zip, self.path_folder_xmls_zip_cloud,True,False,self.area)
+                        logger.info(
+                            f"[{self.area}] Se guardaron {total_parts} paquete(s) ZIP BK en OneDrive: {self.path_folder_xmls_zip_cloud}"
+                        )
+
+                        if self.path_folder_xmls_zip.exists():
+                            remove_temporal_folder(self.path_folder_xmls_zip,self.area)
 
                 path_process = self.path_folder_processed / f"Comprobantes_Descargados_{self.area}_{timestamp_actual}.xlsx"
                 export_df_to_excel(path_process, df_descargados[COLUMNS_FINAL])
 
                 copy_items_to_folder(self.path_folder_processed,self.path_folder_processed_cloud,True,False,self.area)
+
                 logger.info(
                     f"[{self.area}] Se guardó Excel con registros procesados en OneDrive: {self.path_folder_processed_cloud.parent}/{self.path_folder_processed_cloud.name} ({len(df_descargados)} filas)"
                 )
@@ -1457,11 +1460,11 @@ class Robot_Sunat:
                 logger.warning(f"No se envío correo al no encontrar XMLs descargados.")
 
             if self.path_folder_xmls.exists():
-                if list(self.path_folder_xmls.iterdir()):
+                if not list(self.path_folder_xmls.iterdir()):
                     remove_temporal_folder(self.path_folder_xmls,self.area)
 
             if self.path_folder_xmls_zip.exists():
-                if list(self.path_folder_xmls_zip.iterdir()):
+                if not list(self.path_folder_xmls_zip.iterdir()):
                     remove_temporal_folder(self.path_folder_xmls_zip,self.area)
 
             if email_failed and not df_descargados.empty:
@@ -1484,9 +1487,11 @@ class Robot_Sunat:
             close_rule = lambda: self.console.rule(
                 f"[grey66]Proceso Finalizado ({self.area})[/grey66]"
             )
+            exit_app = lambda: sys.exit(0)
         else:
             logger.error(f"[{self.area}] Proceso Incompleto. Detalle: {msg_error}")
             close_rule = lambda: show_custom_rule(self.console, f"Proceso Finalizado con Error ({self.area})", state="Error")
+            exit_app = lambda: sys.exit(1)
 
         total_seconds = int((self.end_time - self.start_time).total_seconds())
         minutes, seconds = divmod(total_seconds, 60)
@@ -1499,6 +1504,7 @@ class Robot_Sunat:
         print(f"[dark_orange][{self.area}] Tiempo de proceso: {difference_formatted}[/dark_orange]")
         
         close_rule()
+        exit_app()
 
 def run_worker_area(area_nombre: str):
     Robot_Sunat(area_nombre)
