@@ -9,6 +9,7 @@ echo  EJECUTANDO AUTOMATIZACION EN ENTORNO: %APP_ENV%
 echo =======================================================
 
 call .venv\Scripts\python.exe Main.py
+
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if %EXIT_CODE% NEQ 0 (
