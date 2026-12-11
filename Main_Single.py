@@ -151,7 +151,7 @@ class Robot_Sunat:
             if match_std:
                 ruc_archivo = match_std.group(1)
                 serie_archivo = self.Normalize_Serie(match_std.group(2))
-                numero_archivo = str(int(match_std.group(3)))
+                numero_archivo = str(int(self.Normalize_Numero(match_std.group(3))))
                 indice_xmls[(ruc_archivo, serie_archivo, numero_archivo)] = (
                     nombre
                 )
@@ -162,7 +162,6 @@ class Robot_Sunat:
                 serie_archivo = self.Normalize_Serie(
                     match.group(1).upper().strip()
                 )
-                numero_raw = match.group(2).strip()
                 ruc_archivo = ""
 
                 if len(numero_raw) > 11:
@@ -170,7 +169,7 @@ class Robot_Sunat:
                     numero_raw = numero_raw[:-11]
 
                 numero_archivo = (
-                    str(int(numero_raw))
+                    str(int(self.Normalize_Numero(numero_raw)))
                     if numero_raw.isdigit()
                     else numero_raw
                 )
@@ -189,6 +188,11 @@ class Robot_Sunat:
         elif len(s) > 1 and s.startswith("N"):
             serie_final = "F" + s[1:]
         return serie_final[:4] if len(serie_final) > 4 else serie_final
+
+    def Normalize_Numero(self, numero_raw: str) -> str:
+        s = numero_raw.strip().replace(" ", "").upper()
+        numero_final = s
+        return numero_final[-8:] if len(numero_final) > 8 else numero_final
 
     def Load_Clean_Data(self) -> tuple[pd.DataFrame, pd.DataFrame, list[Path]]:
         if not PATH_FOLDER_INPUTS.exists():
@@ -233,6 +237,7 @@ class Robot_Sunat:
         # df_consolidado["RUC"] = df_consolidado["RUC"].str.replace(" ", "", regex=False).str.replace(",", "", regex=False).str.split(".").str[0]
         df_consolidado["RUC"] = df_consolidado["RUC"].str.removesuffix(".0").str.replace(r"[\s,.-]", "", regex=True)
         df_consolidado["NUMERODOC"] = df_consolidado["NUMERODOC"].str.removesuffix(".0").str.replace(r"[\s,.-]", "", regex=True)
+        df_consolidado["NUMERODOC"] = df_consolidado["NUMERODOC"].apply(self.Normalize_Numero)
         df_consolidado["SERIEDOC"] = df_consolidado["SERIEDOC"].apply(self.Normalize_Serie)
         df_consolidado["COD_DCMNTO"] = df_consolidado["COD_DCMNTO"].apply(
             lambda x: str(x).zfill(2) if str(x).isdigit() and len(str(x)) == 1 else x
@@ -275,7 +280,11 @@ class Robot_Sunat:
                     else "RUC_LA_POSITIVA_SE_DESCARTA"
                     if (row["RUC"] in RUC_INVALID_SUNAT_SET)
                     else "SERIE_VACÍO_O_INVÁLIDO"
-                    if (row["SERIEDOC"] == "" or len(row["SERIEDOC"]) <= 3)
+                    if (
+                        row["SERIEDOC"] == ""
+                        or len(row["SERIEDOC"]) <= 3
+                        or not str(row["SERIEDOC"]).startswith(("F", "E"))
+                    )
                     else "NÚMERO_VACÍO_O_INVÁLIDO"
                 ),
                 axis=1
@@ -1050,6 +1059,10 @@ class Robot_Sunat:
                                     f"Fallo en intento {intento}/{MAX_RETRIES_PER_RECORD} para {identificador_cpe}: {ex}..."
                                 )
                                 detalle_resultado = f"ERROR_INTENTO_{intento}: {str(ex)[:35]}"
+
+                                if intento == MAX_RETRIES_PER_RECORD and contador_batch == total_rows:
+                                    sunat_colapse = True
+                                    break
 
                                 is_error_server = "SUNAT_ERROR_DEL_SERVIDOR" in str(ex)
 
